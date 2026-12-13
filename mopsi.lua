@@ -935,134 +935,68 @@ local serverHop = function(lowOnline)
 		if MOPSI._hopping then
 			return
 		end
-		local hopSeq = (MOPSI._hopSeq or 0) + 1
-		MOPSI._hopSeq = hopSeq
 		MOPSI._hopping = true
-		task.delay(15, function()
-			if MOPSI._hopSeq == hopSeq then
-				MOPSI._hopping = false
-			end
+		task.delay(8, function()
+			MOPSI._hopping = false
 		end)
 		task.spawn(function()
-			local function stopHop()
-				if MOPSI._hopSeq == hopSeq then
-					MOPSI._hopping = false
+			notifySuccessTimed("Server Hop", lowOnline and "Поиск сервера с низким онлайном..." or "Поиск другого сервера...", 3)
+			local sortOrder = lowOnline and "Asc" or "Desc"
+			local candidates = {}
+			local cursor = nil
+			local anyDecoded = false
+			for page = 1, 3 do
+				local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=" .. sortOrder .. "&limit=100&excludeFullGames=true" .. (cursor and ("&cursor=" .. HttpService:UrlEncode(cursor)) or "")
+				local body = nil
+				if httpRequest then
+					local okReq, res = pcall(httpRequest, { Url = url, Method = "GET" })
+					if okReq and type(res) == "table" and type(res.Body) == "string" and res.Body ~= "" then
+						body = res.Body
+					end
 				end
-			end
-			local function fetchPage(sortOrder, cursor)
-				local path = "v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=" .. sortOrder .. "&limit=100" .. (cursor and ("&cursor=" .. HttpService:UrlEncode(cursor)) or "")
-				local hosts = { "https://games.roblox.com/", "https://games.roproxy.com/" }
-				local lastErr = "no http"
-				for _, host in ipairs(hosts) do
-					local url = host .. path
-					local function tryDecode(raw)
-						if type(raw) ~= "string" or raw == "" then
-							return nil
-						end
-						local okD, dec = pcall(HttpService.JSONDecode, HttpService, raw)
-						if okD and type(dec) == "table" and type(dec.data) == "table" then
-							return dec
-						end
-						if okD and type(dec) == "table" and type(dec.errors) == "table" and dec.errors[1] then
-							lastErr = tostring(dec.errors[1].message or dec.errors[1].code or "API error")
-						end
-						return nil
-					end
-					if httpRequest then
-						local okReq, res = pcall(httpRequest, {
-							Url = url,
-							Method = "GET",
-							Headers = {
-								["Accept"] = "application/json",
-							},
-						})
-						if okReq and type(res) == "table" then
-							if res.StatusCode == nil or (res.StatusCode >= 200 and res.StatusCode < 300) then
-								local dec = tryDecode(res.Body)
-								if dec then
-									return dec
-								end
-							else
-								lastErr = "HTTP " .. tostring(res.StatusCode)
-								tryDecode(res.Body)
-							end
-						end
-					end
-					local okGet, rawGet = pcall(function()
+				if not body then
+					local okGet, raw = pcall(function()
 						return game:HttpGet(url)
 					end)
-					if okGet then
-						local dec = tryDecode(rawGet)
-						if dec then
-							return dec
-						end
-					end
-					local okAsync, rawAsync = pcall(function()
-						return game:HttpGetAsync(url)
-					end)
-					if okAsync then
-						local dec = tryDecode(rawAsync)
-						if dec then
-							return dec
-						end
+					if okGet and type(raw) == "string" and raw ~= "" then
+						body = raw
 					end
 				end
-				return nil, lastErr
-			end
-			local function collectFromOrder(sortOrder, maxPages, targetCount, outList)
-				local cursor = nil
-				local gotAnyPage = false
-				local errMsg = nil
-				for page = 1, maxPages do
-					if MOPSI.unloaded or MOPSI._hopSeq ~= hopSeq then
-						break
-					end
-					local decoded, fetchErr = fetchPage(sortOrder, cursor)
-					if not decoded then
-						errMsg = fetchErr
-						break
-					end
-					gotAnyPage = true
+				local okDec, decoded = false, nil
+				if body then
+					okDec, decoded = pcall(HttpService.JSONDecode, HttpService, body)
+				end
+				if okDec and type(decoded) == "table" and type(decoded.data) == "table" then
+					anyDecoded = true
 					for _, srv in ipairs(decoded.data) do
 						if type(srv) == "table" and srv.id and tostring(srv.id) ~= tostring(game.JobId) then
 							local playing = tonumber(srv.playing) or 0
 							local maxP = tonumber(srv.maxPlayers) or 0
 							if playing > 0 and maxP > 0 and playing < maxP then
-								table.insert(outList, { id = tostring(srv.id), playing = playing })
+								table.insert(candidates, { id = tostring(srv.id), playing = playing })
 							end
 						end
 					end
 					cursor = decoded.nextPageCursor
-					if not cursor or cursor == "" or #outList >= targetCount then
+					if not cursor or cursor == "" then
 						break
 					end
-					task.wait(0.25)
-				end
-				return gotAnyPage, errMsg
-			end
-
-			notifySuccessTimed("Server Hop", lowOnline and "Поиск сервера с низким онлайном..." or "Поиск другого сервера...", 3)
-			local candidates = {}
-			local anyDecoded, lastErr
-			if lowOnline then
-				anyDecoded, lastErr = collectFromOrder("Asc", 5, 10, candidates)
-			else
-				anyDecoded, lastErr = collectFromOrder("Desc", 2, 15, candidates)
-				if #candidates == 0 and not MOPSI.unloaded then
-					local okAsc, errAsc = collectFromOrder("Asc", 3, 15, candidates)
-					anyDecoded = anyDecoded or okAsc
-					lastErr = lastErr or errAsc
+					if lowOnline and #candidates >= 10 then
+						break
+					elseif not lowOnline and #candidates >= 1 then
+						break
+					end
+				else
+					break
 				end
 			end
-
 			if not anyDecoded then
-				stopHop()
-				warn("[MOPSI-Hub] ServerHop error: " .. tostring(lastErr))
+				MOPSI._hopping = false
 				notifyError("Ошибка", "Не удалось получить список серверов")
 				return
 			end
 			if #candidates == 0 then
-				stopHop()
+				MOPSI._hopping = false
 				notifyError("Server Hop", "Подходящих серверов не найдено")
 				return
 			end
@@ -1080,8 +1014,8 @@ local serverHop = function(lowOnline)
 			local idx = 1
 			local failConn = nil
 			local function tryJoin()
-				if MOPSI.unloaded or MOPSI._hopSeq ~= hopSeq or idx > #candidates or idx > 4 then
-					stopHop()
+				if MOPSI.unloaded or idx > #candidates or idx > 4 then
+					MOPSI._hopping = false
 					if failConn then
 						pcall(function()
 							failConn:Disconnect()
@@ -1100,11 +1034,10 @@ local serverHop = function(lowOnline)
 				else
 					notifySuccessTimed("Server Hop", "Телепорт на другой сервер", 3)
 				end
-				local okTp, errTp = pcall(function()
+				local okTp = pcall(function()
 					TeleportService:TeleportToPlaceInstance(game.PlaceId, picked.id, LP)
 				end)
 				if not okTp then
-					warn("[MOPSI-Hub] Teleport error: " .. tostring(errTp))
 					task.defer(tryJoin)
 				end
 			end
