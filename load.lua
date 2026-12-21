@@ -37,6 +37,24 @@ if isfile and readfile and isfile(CONFIG_FILE) then
 	end
 end
 
+local _mopsiEnv = (type(getgenv) == "function" and getgenv()) or _G
+if (type(_mopsiEnv.MOPSI_LOADING) == "number" and os.clock() - _mopsiEnv.MOPSI_LOADING < 30) or _mopsiEnv.AlreadyLoaded then
+	local msg = isRu and "Меню уже запущено! Выгрузите его в настройках, чтобы открыть лоадер." or "Menu is already running! Unload it in Settings to open the loader."
+	local title = isRu and "MOPSI-Hub — Ошибка" or "MOPSI-Hub — Error"
+	if type(_mopsiEnv.MOPSI_NOTIFY_ERR) == "function" then
+		pcall(_mopsiEnv.MOPSI_NOTIFY_ERR, title, msg)
+	else
+		pcall(function()
+			game:GetService("StarterGui"):SetCore("SendNotification", {
+				Title = title,
+				Text = msg,
+				Duration = 4,
+			})
+		end)
+	end
+	return
+end
+
 local L = isRu and {
 	title = "MOPSI-Hub",
 	subtitle = "by @FAUSTssg",
@@ -193,42 +211,47 @@ screenGui.ResetOnSpawn = false
 screenGui.DisplayOrder = 100
 screenGui.Parent = playerGui
 
+local cam0 = workspace.CurrentCamera
+local vs0 = cam0 and cam0.ViewportSize or Vector2.new(1280, 720)
+local FULL_W = 330
+local FULL_H = 212
+local MINI_H = 40
+
 local card = Instance.new("Frame")
 card.Name = "LoaderCard"
-card.Size = UDim2.fromOffset(330, 212)
-card.Position = UDim2.new(0.5, -165, 0.5, -106)
+card.Size = UDim2.fromOffset(FULL_W, FULL_H)
+card.Position = UDim2.fromOffset(math.max(4, math.floor((vs0.X - FULL_W) * 0.5)), math.max(4, math.floor((vs0.Y - FULL_H) * 0.5)))
 card.BackgroundColor3 = COLORS.Bg
-card.BackgroundTransparency = 0.04
+card.BackgroundTransparency = 0.05
 card.BorderSizePixel = 0
 card.ClipsDescendants = true
 card.Parent = screenGui
 
 local cardCorner = Instance.new("UICorner")
-cardCorner.CornerRadius = UDim.new(0, 10)
+cardCorner.CornerRadius = UDim.new(0, 8)
 cardCorner.Parent = card
 
 local cardStroke = Instance.new("UIStroke")
 cardStroke.Color = COLORS.Border
-cardStroke.Thickness = 1.2
+cardStroke.Thickness = 1
+cardStroke.Transparency = 0.35
 cardStroke.Parent = card
 
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 40)
+header.Size = UDim2.new(1, 0, 0, MINI_H)
 header.BackgroundColor3 = COLORS.Header
+header.BackgroundTransparency = 0.25
 header.BorderSizePixel = 0
 header.Parent = card
 
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 10)
-headerCorner.Parent = header
-
-local headerMask = Instance.new("Frame")
-headerMask.Size = UDim2.new(1, 0, 0, 10)
-headerMask.Position = UDim2.new(0, 0, 1, -10)
-headerMask.BackgroundColor3 = COLORS.Header
-headerMask.BorderSizePixel = 0
-headerMask.Parent = header
+local headerLine = Instance.new("Frame")
+headerLine.Size = UDim2.new(1, 0, 0, 1)
+headerLine.Position = UDim2.new(0, 0, 1, -1)
+headerLine.BackgroundColor3 = COLORS.Border
+headerLine.BackgroundTransparency = 0.45
+headerLine.BorderSizePixel = 0
+headerLine.Parent = header
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -84, 0, 18)
@@ -239,7 +262,6 @@ titleLabel.TextSize = 15
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.TextColor3 = COLORS.Text
 titleLabel.Text = L.title
-headerMask.ZIndex = 1
 titleLabel.ZIndex = 2
 titleLabel.Parent = header
 
@@ -355,34 +377,34 @@ local checkBtn = makeBtn(L.btnCheck, UDim2.fromOffset(0, 124), UDim2.new(0.5, -4
 local cacheBtn = makeBtn(L.btnLaunchCache, UDim2.new(0.5, 4, 0, 124), UDim2.new(0.5, -4, 0, 32), false)
 
 local minimized = false
-local FULL_H = 212
-local MINI_H = 40
 
 minBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	minBtn.Text = minimized and "+" or "-"
 	body.Visible = not minimized
-	headerMask.Visible = not minimized
+	headerLine.Visible = not minimized
 	TweenService:Create(card, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = UDim2.fromOffset(330, minimized and MINI_H or FULL_H),
+		Size = UDim2.fromOffset(FULL_W, minimized and MINI_H or FULL_H),
 	}):Play()
 end)
 
 do
 	local dragging = false
 	local dragInput = nil
-	local dragStart = nil
-	local startPos = nil
+	local dragStart = Vector2.zero
+	local startPos = Vector2.zero
 
 	header.InputBegan:Connect(function(inp)
 		if inp.UserInputState ~= Enum.UserInputState.Begin then
 			return
 		end
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			local ap = card.AbsolutePosition
+			startPos = Vector2.new(math.round(ap.X), math.round(ap.Y))
+			card.Position = UDim2.fromOffset(startPos.X, startPos.Y)
 			dragging = true
 			dragInput = inp
-			dragStart = inp.Position
-			startPos = card.Position
+			dragStart = Vector2.new(inp.Position.X, inp.Position.Y)
 		end
 	end)
 
@@ -391,17 +413,21 @@ do
 			return
 		end
 		if inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
-			local delta = inp.Position - dragStart
+			local deltaX = inp.Position.X - dragStart.X
+			local deltaY = inp.Position.Y - dragStart.Y
 			local cam = workspace.CurrentCamera
 			local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
 			local curH = minimized and MINI_H or FULL_H
-			local nx = math.clamp(startPos.X.Offset + delta.X, 4, math.max(4, vs.X - 334))
-			local ny = math.clamp(startPos.Y.Offset + delta.Y, 4, math.max(4, vs.Y - curH - 4))
+			local nx = math.clamp(math.round(startPos.X + deltaX), 4, math.max(4, math.floor(vs.X - FULL_W - 4)))
+			local ny = math.clamp(math.round(startPos.Y + deltaY), 4, math.max(4, math.floor(vs.Y - curH - 4)))
 			card.Position = UDim2.fromOffset(nx, ny)
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(inp)
+		if not dragging then
+			return
+		end
 		if inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1) then
 			dragging = false
 			dragInput = nil
