@@ -213,14 +213,16 @@ screenGui.Parent = playerGui
 
 local cam0 = workspace.CurrentCamera
 local vs0 = cam0 and cam0.ViewportSize or Vector2.new(1280, 720)
-local FULL_W = 330
-local FULL_H = 212
+local curW = 330
+local curH = 212
 local MINI_H = 40
+local MIN_W = 260
+local MIN_H = 190
 
 local card = Instance.new("Frame")
 card.Name = "LoaderCard"
-card.Size = UDim2.fromOffset(FULL_W, FULL_H)
-card.Position = UDim2.fromOffset(math.max(4, math.floor((vs0.X - FULL_W) * 0.5)), math.max(4, math.floor((vs0.Y - FULL_H) * 0.5)))
+card.Size = UDim2.fromOffset(curW, curH)
+card.Position = UDim2.fromOffset(math.max(4, math.floor((vs0.X - curW) * 0.5)), math.max(4, math.floor((vs0.Y - curH) * 0.5)))
 card.BackgroundColor3 = COLORS.Bg
 card.BackgroundTransparency = 0.05
 card.BorderSizePixel = 0
@@ -313,7 +315,7 @@ verLabel.Text = ""
 verLabel.Parent = body
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, 0, 0, 38)
+statusLabel.Size = UDim2.new(1, 0, 1, -104)
 statusLabel.Position = UDim2.fromOffset(0, 22)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Font = Enum.Font.RobotoMono
@@ -327,7 +329,7 @@ statusLabel.Parent = body
 
 local progressBg = Instance.new("Frame")
 progressBg.Size = UDim2.new(1, 0, 0, 6)
-progressBg.Position = UDim2.fromOffset(0, 66)
+progressBg.Position = UDim2.new(0, 0, 1, -80)
 progressBg.BackgroundColor3 = COLORS.Element
 progressBg.BorderSizePixel = 0
 progressBg.Parent = body
@@ -372,9 +374,33 @@ local function makeBtn(text, pos, size, isPrimary)
 	return btn
 end
 
-local primaryBtn = makeBtn(L.btnUpdateLaunch, UDim2.fromOffset(0, 84), UDim2.new(1, 0, 0, 34), true)
-local checkBtn = makeBtn(L.btnCheck, UDim2.fromOffset(0, 124), UDim2.new(0.5, -4, 0, 32), false)
-local cacheBtn = makeBtn(L.btnLaunchCache, UDim2.new(0.5, 4, 0, 124), UDim2.new(0.5, -4, 0, 32), false)
+local primaryBtn = makeBtn(L.btnUpdateLaunch, UDim2.new(0, 0, 1, -70), UDim2.new(1, 0, 0, 34), true)
+local checkBtn = makeBtn(L.btnCheck, UDim2.new(0, 0, 1, -32), UDim2.new(0.5, -4, 0, 32), false)
+local cacheBtn = makeBtn(L.btnLaunchCache, UDim2.new(0.5, 4, 1, -32), UDim2.new(0.5, -4, 0, 32), false)
+
+local resizeHandle = Instance.new("TextButton")
+resizeHandle.Name = "LoaderResizeHandle"
+resizeHandle.Size = UDim2.fromOffset(22, 22)
+resizeHandle.Position = UDim2.fromScale(1, 1)
+resizeHandle.AnchorPoint = Vector2.new(1, 1)
+resizeHandle.BackgroundTransparency = 1
+resizeHandle.Text = ""
+resizeHandle.AutoButtonColor = false
+resizeHandle.Active = true
+resizeHandle.ZIndex = 20
+resizeHandle.Parent = card
+for _, spec in ipairs({ { 11, -6, -6 }, { 6, -4, -4 } }) do
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.fromOffset(spec[1], 1.5)
+	bar.Position = UDim2.new(1, spec[2], 1, spec[3])
+	bar.AnchorPoint = Vector2.new(0.5, 0.5)
+	bar.Rotation = -45
+	bar.BackgroundColor3 = COLORS.SubText
+	bar.BorderSizePixel = 0
+	bar.Active = false
+	bar.ZIndex = 21
+	bar.Parent = resizeHandle
+end
 
 local minimized = false
 
@@ -383,8 +409,9 @@ minBtn.MouseButton1Click:Connect(function()
 	minBtn.Text = minimized and "+" or "-"
 	body.Visible = not minimized
 	headerLine.Visible = not minimized
+	resizeHandle.Visible = not minimized
 	TweenService:Create(card, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = UDim2.fromOffset(FULL_W, minimized and MINI_H or FULL_H),
+		Size = UDim2.fromOffset(curW, minimized and MINI_H or curH),
 	}):Play()
 end)
 
@@ -394,8 +421,14 @@ do
 	local dragStart = Vector2.zero
 	local startPos = Vector2.zero
 
+	local resizing = false
+	local resizeInput = nil
+	local resizeStart = Vector2.zero
+	local resizeStartW = curW
+	local resizeStartH = curH
+
 	header.InputBegan:Connect(function(inp)
-		if inp.UserInputState ~= Enum.UserInputState.Begin then
+		if resizing or inp.UserInputState ~= Enum.UserInputState.Begin then
 			return
 		end
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
@@ -408,29 +441,51 @@ do
 		end
 	end)
 
-	UserInputService.InputChanged:Connect(function(inp)
-		if not dragging then
+	resizeHandle.InputBegan:Connect(function(inp)
+		if minimized or dragging or inp.UserInputState ~= Enum.UserInputState.Begin then
 			return
 		end
-		if inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement) then
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			local ap = card.AbsolutePosition
+			card.Position = UDim2.fromOffset(math.round(ap.X), math.round(ap.Y))
+			resizing = true
+			resizeInput = inp
+			resizeStart = Vector2.new(inp.Position.X, inp.Position.Y)
+			resizeStartW = curW
+			resizeStartH = curH
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(inp)
+		if dragging and (inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)) then
 			local deltaX = inp.Position.X - dragStart.X
 			local deltaY = inp.Position.Y - dragStart.Y
 			local cam = workspace.CurrentCamera
 			local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
-			local curH = minimized and MINI_H or FULL_H
-			local nx = math.clamp(math.round(startPos.X + deltaX), 4, math.max(4, math.floor(vs.X - FULL_W - 4)))
-			local ny = math.clamp(math.round(startPos.Y + deltaY), 4, math.max(4, math.floor(vs.Y - curH - 4)))
+			local activeH = minimized and MINI_H or curH
+			local nx = math.clamp(math.round(startPos.X + deltaX), 4, math.max(4, math.floor(vs.X - curW - 4)))
+			local ny = math.clamp(math.round(startPos.Y + deltaY), 4, math.max(4, math.floor(vs.Y - activeH - 4)))
 			card.Position = UDim2.fromOffset(nx, ny)
+		elseif resizing and not minimized and (inp == resizeInput or (resizeInput and resizeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseMovement)) then
+			local cam = workspace.CurrentCamera
+			local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
+			local ap = card.AbsolutePosition
+			local maxW = math.max(MIN_W, math.floor(vs.X - ap.X - 4))
+			local maxH = math.max(MIN_H, math.floor(vs.Y - ap.Y - 4))
+			curW = math.clamp(math.round(resizeStartW + (inp.Position.X - resizeStart.X)), MIN_W, math.min(620, maxW))
+			curH = math.clamp(math.round(resizeStartH + (inp.Position.Y - resizeStart.Y)), MIN_H, math.min(440, maxH))
+			card.Size = UDim2.fromOffset(curW, curH)
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(inp)
-		if not dragging then
-			return
-		end
-		if inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1) then
+		if dragging and (inp == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1)) then
 			dragging = false
 			dragInput = nil
+		end
+		if resizing and (inp == resizeInput or (resizeInput and resizeInput.UserInputType == Enum.UserInputType.MouseButton1 and inp.UserInputType == Enum.UserInputType.MouseButton1)) then
+			resizing = false
+			resizeInput = nil
 		end
 	end)
 end
