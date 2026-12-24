@@ -3,7 +3,7 @@
 -- Здесь нет игровой логики: только вызовы API и пустышки для проверки интерфейса.
 
 local MUSAGET_CACHE = "MOPSI-Hub/MusagetUi.luau"
-local MUSAGET_URL = "https://raw.githubusercontent.com/mopsibog/MOPSI-Hub/refs/heads/main/MusagetUi.luau"
+local MUSAGET_URL = "https://raw.githubusercontent.com/mopsibog/debug/refs/heads/main/MusagetUi.luau"
 
 local function readLibrary()
 	local paths = { MUSAGET_CACHE, "MusagetUi.luau" }
